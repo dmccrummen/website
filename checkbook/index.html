@@ -191,7 +191,7 @@ button{cursor:pointer}
 .chev-s{display:inline-block;margin-left:6px;color:var(--muted);transition:transform .15s}
 .cat.open .chev-s{transform:rotate(90deg)}
 .cat-list{margin-top:6px;border-top:1px solid var(--line);display:grid}
-.cl-row{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:8px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.cl-row{display:grid;grid-template-columns:52px minmax(0,1fr) auto 12px;width:100%;border:0;border-bottom:1px solid var(--line);background:none;font:inherit;color:inherit;text-align:left;gap:8px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
 .cl-date{font-family:var(--f-num);font-size:12px;color:var(--muted)}
 .cl-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cl-name small{color:var(--muted);font-size:12px;margin-left:6px}
@@ -221,6 +221,18 @@ button{cursor:pointer}
 .chip.gear svg{width:16px;height:16px}
 .set-item small{display:block;color:var(--muted);font-size:12.5px;margin-top:2px}
 .set-item .chev{color:var(--muted);font-size:20px}
+.searchbar{display:flex;gap:8px;align-items:center;margin-top:10px}
+.sbox{flex:1;min-width:0;display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:0 10px}
+.sbox:focus-within{border-color:var(--accent)}
+.sbox svg{width:16px;height:16px;color:var(--muted);flex:none}
+.sbox input{flex:1;min-width:0;border:0;background:none;padding:9px 0;font-size:16px;outline:none}
+.row.past{cursor:default;grid-template-columns:auto 44px minmax(0,1fr) auto auto}
+.past-tag{font-size:11px;font-weight:600;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:2px 7px;margin-left:6px;font-family:var(--f-body)}
+.empty.small{padding:16px 10px;font-size:14px}
+.hint.more{margin:10px 2px}
+.cl-row.tap{cursor:pointer}
+.cl-row.tap:active{background:var(--bg)}
+.cl-row .chev-s{color:var(--muted)}
 .chip.sm{padding:5px 10px;font-size:13px}
 .hint{font-size:12.5px;color:var(--muted)}
 .rep-tag{font-size:11px;color:var(--muted);margin-left:4px}
@@ -327,7 +339,7 @@ const money=c=>fmt.format(c/100);
 const plain=c=>(c<0?'−':'+')+(Math.abs(c)/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const longDate=s=>{const[y,m,d]=s.split('-').map(Number);return MONTHS[m-1].slice(0,3)+' '+d+', '+y};
 
-let S, ui={view:location.hash==='#spending'?'spending':'register',sp:{per:'monthly',acct:'all',cards:false,sel:null,catsOpen:false},stripes:true,select:false,sel:new Set(),undo:null,toastTimer:null,sheet:null};
+let S, ui={searching:false,q:'',view:location.hash==='#spending'?'spending':'register',sp:{per:'monthly',acct:'all',cards:false,sel:null,catsOpen:false},stripes:true,select:false,sel:new Set(),undo:null,toastTimer:null,sheet:null};
 
 function blankState(){const a=uid();return {v:1,sample:false,seq:0,current:a,accounts:[{id:a,name:'Checking',opening:0,openingDate:today()}],txns:[]}}
 const FREQ={weekly:'Weekly',biweekly:'Every 2 weeks',monthly:'Monthly',quarterly:'Every 3 months',yearly:'Yearly'};
@@ -419,6 +431,24 @@ function render(){
   if(ui.view==='spending')return renderSpending();
   const {bal,clr,pend}=totals(a);
   const list=txnsOf(a.id);
+  const tools=ui.select?selTools(list):ui.searching?searchBar():mainTools(list);
+  $('#app').innerHTML=`
+    <header class="head">
+      <button class="acct-btn" data-act="accounts">${esc(a.name)}<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6l4 4 4-4"/></svg></button>
+      <div class="stats">
+        <div class="stat"><span class="lbl">Cleared</span><b class="${clr<0?'neg':''}">${money(clr)}</b></div>
+        <div class="stat"><span class="lbl">Outstanding</span><b class="${bal-clr<0?'neg':''}">${money(bal-clr)}</b><small>${pend} item${pend===1?'':'s'}</small></div>
+        <div class="stat main-stat"><span class="lbl">Balance</span><b class="${bal<0?'neg':''}">${money(bal)}</b></div>
+      </div>
+      ${tools}
+    </header>
+    ${ui.searching?'':backupBanner()}
+    ${ui.searching?'':upcoming(a)}
+    <div class="list${ui.select?' selecting':''}${ui.stripes?' striped':''}">${listHtml(a,list)}</div>`;
+  renderBars();
+}
+function listHtml(a,list){
+  if(ui.searching&&ui.q.trim())return searchHtml(ui.q);
   let run=a.opening; const withBal=list.map(t=>(run+=t.amount,{...t,bal:run})).reverse();
   let rows='', lastKey='', idx=0;
   withBal.forEach((t,i)=>{
@@ -442,8 +472,9 @@ function render(){
     </div></div>`;
   });
   const opening=`<button class="opening" data-act="opening"><span>Opening balance · ${longDate(a.openingDate)}</span><span class="num">${money(a.opening)} <span class="edit">Edit</span></span></button>`;
-
-  const tools=ui.select?`
+  return (rows||'<div class="empty">No transactions yet. Tap + to add one.</div>')+opening;
+}
+function selTools(list){return `
     <div class="selbar">
       <button class="chip primary" data-act="done">Done</button>
       <button class="chip" data-act="all">${ui.sel.size===list.length&&list.length?'Select none':'Select all'}</button>
@@ -453,29 +484,40 @@ function render(){
       <label class="lbl" for="beforeDate">Before</label>
       <input type="date" id="beforeDate" value="${firstOfMonth()}">
       <button class="chip" data-act="selbefore">Select</button>
-    </div>`:`
+    </div>`}
+function mainTools(list){return `
     <div class="tools">
+      <button class="chip gear" data-act="search" aria-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>Search</button>
       <button class="chip" data-act="select" ${list.length?'':'disabled'}>Select</button>
       <button class="chip" data-act="statement" ${list.length?'':'disabled'}>New statement</button>
       <button class="chip" data-act="repeating">Repeating</button>
       <button class="chip" data-act="spending">Spending</button>
       <button class="chip gear" data-act="settings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Settings</button>
-    </div>`;
-
-  $('#app').innerHTML=`
-    <header class="head">
-      <button class="acct-btn" data-act="accounts">${esc(a.name)}<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6l4 4 4-4"/></svg></button>
-      <div class="stats">
-        <div class="stat"><span class="lbl">Cleared</span><b class="${clr<0?'neg':''}">${money(clr)}</b></div>
-        <div class="stat"><span class="lbl">Outstanding</span><b class="${bal-clr<0?'neg':''}">${money(bal-clr)}</b><small>${pend} item${pend===1?'':'s'}</small></div>
-        <div class="stat main-stat"><span class="lbl">Balance</span><b class="${bal<0?'neg':''}">${money(bal)}</b></div>
-      </div>
-      ${tools}
-    </header>
-    ${backupBanner()}
-    ${upcoming(a)}
-    <div class="list${ui.select?' selecting':''}${ui.stripes?' striped':''}">${rows||'<div class="empty">No transactions yet. Tap + to add one.</div>'}${opening}</div>`;
-
+    </div>`}
+function searchBar(){return `
+    <div class="searchbar"><div class="sbox"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="q" value="${esc(ui.q)}" placeholder="Payee, category, note or amount" autocomplete="off" autocorrect="off" enterkeyhint="search" aria-label="Search all accounts"></div><button class="chip" data-act="endsearch">Cancel</button></div>`}
+// every word must match somewhere: payee, category, note, account or amount
+function searchHtml(q){
+  const words=q.toLowerCase().replace(/[$,]/g,'').split(/\s+/).filter(Boolean);
+  const hay=t=>[t.xfer?label(t):t.payee,t.cat,t.note,acctName(t.acct),(Math.abs(t.amount)/100).toFixed(2)].join(' ').toLowerCase().replace(/,/g,'');
+  const hit=t=>{const h=hay(t);return words.every(w=>h.includes(w))};
+  const live=S.txns.filter(hit).sort((a,b)=>byDate(b,a));
+  const past=(S.archive||[]).filter(hit).sort((a,b)=>a.date<b.date?1:-1);
+  if(!live.length&&!past.length)return `<div class="empty">No entries match “${esc(q.trim())}”.</div>`;
+  const row=(t,i,n)=>{const[,mm,dd]=t.date.split('-');const yr=t.date.slice(0,4)!==today().slice(0,4)?` ’${t.date.slice(2,4)}`:'';
+    const meta=[acctName(t.acct),t.xfer?'':t.cat,t.note].filter(Boolean).map(esc).join(' · ');
+    const inner=`<div class="box"><span></span></div><div class="d"><span class="mon">${MON[+mm-1]}${yr}</span><span class="day">${dd}</span></div>
+      <div class="main"><div class="payee">${t.xfer?'<span class="xf-tag">⇄</span>':''}${esc(t.xfer?label(t):t.payee)||'<span style="color:var(--muted)">No payee</span>'}</div><div class="meta">${meta}</div></div>
+      <div class="nums"><div class="amt ${t.amount<0?'debit':'credit'}">${plain(t.amount)}</div></div>`;
+    return t.id?`<div class="sw${i===n-1?' last':''}"><button class="sw-del" data-act="swdel" data-id="${t.id}" tabindex="-1">Delete</button><div class="row${i%2?' alt':''}" role="button" tabindex="0" data-act="row" data-id="${t.id}">${inner}<button class="clr${t.cleared?' on':''}" data-act="clear" data-id="${t.id}" aria-label="${t.cleared?'Mark not cleared':'Mark cleared'}" title="Cleared">C</button></div></div>`
+      :`<div class="sw${i===n-1?' last':''}"><div class="row past${i%2?' alt':''}">${inner}<span class="past-tag">Past</span></div></div>`};
+  const cap=100;
+  let h=`<div class="month"><span class="lbl">${live.length} match${live.length===1?'':'es'} in your accounts</span></div>`+(live.length?live.slice(0,cap).map((t,i,a)=>row(t,i,a.length)).join(''):'<div class="empty small">None in your current statements.</div>');
+  if(live.length>cap)h+=`<p class="hint more">Showing the newest ${cap}. Add another word to narrow it down.</p>`;
+  if(past.length)h+=`<div class="month"><span class="lbl">${past.length} in past statements</span><span class="lbl">Read only</span></div>`+past.slice(0,cap).map((t,i,a)=>row(t,i,a.length)).join('');
+  return h;
+}
+function renderBars(){
   let bar=$('#actbar'), fab=$('#fab');
   if(bar)bar.remove(); if(fab)fab.remove();
   if(ui.select){
@@ -568,7 +610,8 @@ function renderSpending(){
   const inBasis=new Set(basis);
   const listFor=c=>{const ts=D.items.filter(t=>catName(t.cat)===c&&inBasis.has(pKey(t.date,per))).sort((a,b)=>a.amount-b.amount);
     const top=ts.slice(0,25);
-    return `<div class="cat-list">${top.map(t=>`<div class="cl-row"><span class="cl-date">${longDate(t.date).replace(/, \d{4}$/,'')}</span><span class="cl-name">${esc(t.payee||'No payee')}${nIncl>1?`<small>${esc(acctName(t.acct))}</small>`:''}</span><span class="num">${money(-t.amount)}</span></div>`).join('')}${ts.length>25?`<p class="hint">And ${ts.length-25} smaller.</p>`:''}</div>`};
+    const cl=t=>`<span class="cl-date">${longDate(t.date).replace(/, \d{4}$/,'')}</span><span class="cl-name">${esc(t.payee||'No payee')}${nIncl>1?`<small>${esc(acctName(t.acct))}</small>`:''}${t.id?'':'<small class="past-tag">Past</small>'}</span><span class="num">${money(-t.amount)}</span>`;
+    return `<div class="cat-list">${top.map(t=>t.id?`<button class="cl-row tap" data-act="row" data-id="${t.id}">${cl(t)}<span class="chev-s" aria-hidden="true">›</span></button>`:`<div class="cl-row">${cl(t)}<span></span></div>`).join('')}${ts.length>25?`<p class="hint">And ${ts.length-25} smaller.</p>`:''}</div>`};
   const shownMax={}; Object.keys(rankT).forEach(c=>{shownMax[c]=Math.max(1,...shown.map(k=>(D.cats[k]||{})[c]||0))});
   const minis=Object.entries(rankT).sort((a,b)=>b[1]-a[1]).map(([c])=>{const open=ui.sp.open===c;const v=(ct[c]||0)/basis.length;
     const mb=shown.map(k=>{const x=(D.cats[k]||{})[c]||0;return `<i class="${k===D.cur?'cur':''}${sel&&k!==sel?' dim':''}" style="height:${x?Math.max(4,x/shownMax[c]*100):0}%;background:${colOf(c)}"></i>`}).join('');
@@ -1036,6 +1079,8 @@ document.addEventListener('click',e=>{
       if(ui.select){ui.sel.has(id)?ui.sel.delete(id):ui.sel.add(id);render()}else sheetTxn(id);break;
     case 'clear':{e.stopPropagation();const t=S.txns.find(x=>x.id===id);t.cleared=!t.cleared;save();render();break}
     case 'add':sheetTxn(null);break;
+    case 'search':{ui.searching=true;render();const q=$('#q');if(q){try{q.focus({preventScroll:true})}catch(err){q.focus()}}break}
+    case 'endsearch':ui.searching=false;ui.q='';render();break;
     case 'swdel':{const t=S.txns.find(x=>x.id===id);if(t){swipe.open=null;removeTxns([t.id],false,'Deleted '+(label(t)||'transaction'))}break}
     case 'select':ui.select=true;ui.sel.clear();render();break;
     case 'done':ui.select=false;ui.sel.clear();render();break;
@@ -1094,6 +1139,8 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Enter'&&e.target.id==='fPayee'){e.preventDefault();const b=$('#payeeSugg');if(b)b.hidden=true;payeeAutofill();$('#fAmt').focus();return}
   if(e.key==='Enter'&&e.target.id==='fCat'){e.preventDefault();const b=$('#catSugg');if(b)b.hidden=true;e.target.blur();return}
   if(e.key==='Escape'&&ui.sheet)closeSheet();
+  else if(e.key==='Escape'&&ui.searching){ui.searching=false;ui.q='';render()}
+  if(e.key==='Enter'&&e.target.id==='q'){e.preventDefault();e.target.blur()}
   if((e.key==='Enter'||e.key===' ')&&e.target.matches('.row')){e.preventDefault();e.target.click()}
 });
 document.addEventListener('submit',e=>{
@@ -1122,6 +1169,7 @@ document.addEventListener('beforeinput',e=>{
 document.addEventListener('focusin',e=>{if(e.target.classList&&e.target.classList.contains('money'))setTimeout(()=>caretEnd(e.target),0)});
 document.addEventListener('click',e=>{if(e.target.classList&&e.target.classList.contains('money'))caretEnd(e.target)},true);
 document.addEventListener('input',e=>{
+  if(e.target.id==='q'){ui.q=e.target.value;const L=$('.list');if(L){closeSwipe();L.innerHTML=listHtml(acct(),txnsOf(acct().id))}return}
   if(e.target.classList&&e.target.classList.contains('money')){const el=e.target;el.value=fmtDigits(el.value);el.style.borderColor='';caretEnd(el);return}
   if(e.target.id==='fPayee')showSugg();if(e.target.id==='fCat')showCatSugg();if(e.target.id==='stDate'||e.target.id==='stCleared')statementPreview()});
 document.addEventListener('change',e=>{
@@ -1138,7 +1186,7 @@ const swipe={el:null,x0:0,y0:0,dx:0,active:false,open:null,justMoved:false,id:nu
 function closeSwipe(){if(swipe.open){swipe.open.style.transform='';swipe.open=null}}
 document.addEventListener('pointerdown',e=>{
   if(ui.select||e.button>0)return;
-  const row=e.target.closest('.sw .row'); if(!row||e.target.closest('.clr'))return;
+  const row=e.target.closest('.sw .row:not(.past)'); if(!row||e.target.closest('.clr'))return;
   if(swipe.open&&swipe.open!==row)closeSwipe();
   swipe.el=row;swipe.x0=e.clientX;swipe.y0=e.clientY;swipe.dx=0;swipe.active=false;swipe.id=e.pointerId;
   swipe.base=row===swipe.open?OPEN:0;
