@@ -120,6 +120,8 @@ button{cursor:pointer}
   display:flex;align-items:center;justify-content:space-between;gap:12px}
 .actbar{flex-wrap:wrap}
 .upcoming{margin:12px max(16px,env(safe-area-inset-right,0px)) 0 max(16px,env(safe-area-inset-left,0px));display:grid;gap:6px}
+.up-head{display:flex;justify-content:space-between;gap:10px}
+.up-more{border:1px dashed var(--line);background:none;border-radius:10px;padding:8px;font-size:14px;font-weight:600;color:var(--accent)}
 .up-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:10px;align-items:center;background:var(--surface);border:1px dashed var(--line);border-radius:10px;padding:8px 8px 8px 12px;font-size:14px}
 .up-item .when{font-family:var(--f-num);font-size:12px;color:var(--muted);white-space:nowrap}
 .up-item .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -698,10 +700,13 @@ function backupBanner(){
 }
 function upcoming(a){
   const lim=addPeriod(today(),'monthly');
-  const rs=(S.recurring||[]).filter(r=>(r.acct===a.id||r.to===a.id)&&r.next<=lim).sort((x,y)=>x.next<y.next?-1:1).slice(0,3);
-  if(!rs.length)return '';
-  return `<div class="upcoming"><span class="lbl">Coming up</span>${rs.map(r=>{const amt=r.kind==='in'||(r.kind==='xf'&&r.to===a.id)?r.amount:-r.amount;
-    return `<div class="up-item"><span class="when">${longDate(r.next).replace(/, \d{4}$/,'')}</span><span class="name">${esc(ruleName(r))}</span><span class="amt num ${amt<0?'debit':'credit'}">${plain(amt)}</span><button class="chip sm" data-act="postnow" data-id="${r.id}">Add now</button></div>`}).join('')}</div>`;
+  const all=(S.recurring||[]).filter(r=>(r.acct===a.id||r.to===a.id)&&r.next<=lim).sort((x,y)=>x.next<y.next?-1:(x.next>y.next?1:0));
+  if(!all.length)return '';
+  const amtOf=r=>r.kind==='in'||(r.kind==='xf'&&r.to===a.id)?r.amount:-r.amount;
+  const total=all.reduce((x,r)=>x+amtOf(r),0);
+  const rs=ui.upAll?all:all.slice(0,3), more=all.length-rs.length;
+  return `<div class="upcoming"><div class="up-head"><span class="lbl">Coming up · next 30 days</span><span class="lbl num">${all.length} · ${plain(total)}</span></div>${rs.map(r=>{const amt=amtOf(r);
+    return `<div class="up-item"><span class="when">${longDate(r.next).replace(/, \d{4}$/,'')}</span><span class="name">${esc(ruleName(r))}</span><span class="amt num ${amt<0?'debit':'credit'}">${plain(amt)}</span><button class="chip sm" data-act="postnow" data-id="${r.id}">Add now</button></div>`}).join('')}${all.length>3?`<button class="up-more" data-act="upall">${ui.upAll?'Show fewer':`Show ${more} more`}</button>`:''}</div>`;
 }
 function firstOfMonth(){const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-01'}
 
@@ -1153,6 +1158,7 @@ document.addEventListener('click',e=>{
     case 'spcat':ui.sp.open=ui.sp.open===el.dataset.c?null:el.dataset.c;render();break;
     case 'rule':sheetRule(id);break;
     case 'stoprule':{if(el.dataset.armed){S.recurring=S.recurring.filter(r=>r.id!==id);save();sheetRepeating();render()}else{el.dataset.armed='1';el.textContent='Tap again to stop'}break}
+    case 'upall':ui.upAll=!ui.upAll;try{localStorage.setItem(TKEY+'-upall',ui.upAll?'1':'0')}catch(err){}render();break;
     case 'postnow':{const r=(S.recurring||[]).find(x=>x.id===id);if(!r)return;ui.undo=JSON.stringify(S);postRule(r,r.next);const d=r.next;r.next=addPeriod(r.next,r.freq,r.day);save();render();toast(`Added ${ruleName(r)} for ${longDate(d)}`);break}
     case 'snooze':{const d=new Date();d.setDate(d.getDate()+3);S.snooze=iso(d);save();render();break}
     case 'opening':sheetOpening();break;
@@ -1247,7 +1253,7 @@ document.addEventListener('pointercancel',e=>{const r=swipe.el;if(r&&e.pointerId
 document.addEventListener('scroll',closeSwipe,{passive:true});
 
 window.addEventListener('hashchange',()=>{const v=location.hash==='#spending'?'spending':'register';if(v!==ui.view){ui.view=v;closeSheet();render();scrollTo(0,0)}});
-try{const pp=localStorage.getItem(TKEY+'-per');if(PER[pp])ui.sp.per=pp;ui.sp.catsOpen=localStorage.getItem(TKEY+'-cats')==='open'}catch(e){}
+try{const pp=localStorage.getItem(TKEY+'-per');if(PER[pp])ui.sp.per=pp;ui.sp.catsOpen=localStorage.getItem(TKEY+'-cats')==='open';ui.upAll=localStorage.getItem(TKEY+'-upall')==='1'}catch(e){}
 loadTheme(); load(); ensurePayees(); if(cleanCats())save(); S.recurring=S.recurring||[];
 {const n=generateDue();if(n)save();render();if(n){ui.undo=null;toast(`Added ${n} repeating entr${n>1?'ies':'y'} that came due`)}}
 })();
