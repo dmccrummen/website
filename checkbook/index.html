@@ -528,10 +528,11 @@ function searchHtml(q){
   if(past.length)h+=`<div class="month"><span class="lbl">${past.length} in past statements</span><span class="lbl">Read only</span></div>`+past.slice(0,cap).map((t,i,a)=>row(t,i,a.length)).join('');
   return h;
 }
-// card budget: money transferred into this account this month is the budget; its purchases spend it down
+// card budget: everything in the account's current statement (since the last New statement).
+// Transfers in are the budget; purchases spend it down.
 function budgetCard(a){
-  const k=pKey(today(),'monthly'), inP=t=>t.acct===a.id&&pKey(t.date,'monthly')===k;
-  const ts=S.txns.filter(inP);
+  const k=pKey(today(),'monthly');
+  const ts=S.txns.filter(t=>t.acct===a.id);
   const budget=ts.filter(t=>t.xfer).reduce((x,t)=>x+t.amount,0);
   if(budget<=0)return '';
   const spent=-ts.filter(t=>!t.xfer&&!CARDPAY.test(t.cat||'')).reduce((x,t)=>x+t.amount,0);
@@ -539,7 +540,8 @@ function budgetCard(a){
   const end=pNext(k,'monthly'), endDay=new Date(Date.parse(pStart(end,'monthly'))-864e5).toISOString().slice(0,10);
   const days=Math.max(1,Math.round((Date.parse(endDay)-Date.parse(today()))/864e5)+1);
   const state=left<0?'over':pct>=80?'warn':'ok';
-  const range=startDay()>1?pLabel(k,'monthly',true).replace(/, \d{4}$/,''):MONTHS[+k.slice(5,7)-1];
+  const first=ts.reduce((m,t)=>t.date<m?t.date:m,a.openingDate||today());
+  const range='since '+MONTHS[+first.slice(5,7)-1].slice(0,3)+' '+(+first.slice(8,10));
   return `<section class="budget ${state}" aria-label="Card budget">
     <div class="b-top"><span class="lbl">Budget · ${range}</span><span class="b-left num">${left<0?money(-left)+' over':money(left)+' left'}</span></div>
     <div class="b-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(Math.min(pct,100))}"><span style="width:${Math.min(pct,100).toFixed(1)}%"></span></div>
