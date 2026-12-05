@@ -221,6 +221,15 @@ button{cursor:pointer}
 .chip.gear svg{width:16px;height:16px}
 .set-item small{display:block;color:var(--muted);font-size:12.5px;margin-top:2px}
 .set-item .chev{color:var(--muted);font-size:20px}
+.budget{margin:12px max(16px,env(safe-area-inset-right,0px)) 0 max(16px,env(safe-area-inset-left,0px));background:var(--surface);border-radius:12px;padding:12px 14px;display:grid;gap:8px}
+.b-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.b-left{font-family:var(--f-num);font-variant-numeric:tabular-nums;font-weight:600;font-size:18px;color:var(--credit)}
+.budget.warn .b-left{color:var(--warn)} .budget.over .b-left{color:var(--debit)}
+.b-track{height:8px;border-radius:4px;background:var(--bg);overflow:hidden}
+.b-track span{display:block;height:100%;border-radius:4px;background:var(--accent);transition:width .3s}
+.budget.warn .b-track span{background:var(--warn)} .budget.over .b-track span{background:var(--debit)}
+.b-sub{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.b-sub b{color:var(--ink);font-weight:600}
 .searchbar{display:flex;gap:8px;align-items:center;margin-top:10px}
 .sbox{flex:1;min-width:0;display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:0 10px}
 .sbox:focus-within{border-color:var(--accent)}
@@ -290,7 +299,7 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(96px + env(safe-area-inset-bottom,0px));z-index:30;background:var(--ink);color:var(--bg);
   border-radius:12px;padding:10px 12px 10px 16px;display:flex;gap:14px;align-items:center;font-size:14px;max-width:calc(100% - 32px);box-shadow:0 6px 20px rgba(0,0,0,.25)}
 .toast button{background:none;border:0;color:var(--accent-soft);font-weight:700;padding:4px 6px}
-@media (prefers-reduced-motion: reduce){.box,.sw .row,.bar{transition:none}}
+@media (prefers-reduced-motion: reduce){.box,.sw .row,.bar,.b-track span{transition:none}}
 
 /* ---------- Themes (each follows the phone's light/dark setting, except Midnight) ---------- */
 :root[data-palette="slate"]{--bg:#EFF0F2;--line:#D8DBE0;--muted:#636A74;--accent:#38424E;--accent-ink:#FFFFFF;--accent-soft:#E0E3E8;--stripe:#ECEEF1;--credit:#2C6B4F}
@@ -443,6 +452,7 @@ function render(){
       ${tools}
     </header>
     ${ui.searching?'':backupBanner()}
+    ${ui.searching?'':budgetCard(a)}
     ${ui.searching?'':upcoming(a)}
     <div class="list${ui.select?' selecting':''}${ui.stripes?' striped':''}">${listHtml(a,list)}</div>`;
   renderBars();
@@ -516,6 +526,24 @@ function searchHtml(q){
   if(live.length>cap)h+=`<p class="hint more">Showing the newest ${cap}. Add another word to narrow it down.</p>`;
   if(past.length)h+=`<div class="month"><span class="lbl">${past.length} in past statements</span><span class="lbl">Read only</span></div>`+past.slice(0,cap).map((t,i,a)=>row(t,i,a.length)).join('');
   return h;
+}
+// card budget: money transferred into this account this month is the budget; its purchases spend it down
+function budgetCard(a){
+  const k=pKey(today(),'monthly'), inP=t=>t.acct===a.id&&pKey(t.date,'monthly')===k;
+  const ts=S.txns.filter(inP);
+  const budget=ts.filter(t=>t.xfer).reduce((x,t)=>x+t.amount,0);
+  if(budget<=0)return '';
+  const spent=-ts.filter(t=>!t.xfer&&!CARDPAY.test(t.cat||'')).reduce((x,t)=>x+t.amount,0);
+  const left=budget-spent, pct=Math.max(0,spent/budget*100);
+  const end=pNext(k,'monthly'), endDay=new Date(Date.parse(pStart(end,'monthly'))-864e5).toISOString().slice(0,10);
+  const days=Math.max(1,Math.round((Date.parse(endDay)-Date.parse(today()))/864e5)+1);
+  const state=left<0?'over':pct>=80?'warn':'ok';
+  const range=startDay()>1?pLabel(k,'monthly',true).replace(/, \d{4}$/,''):MONTHS[+k.slice(5,7)-1];
+  return `<section class="budget ${state}" aria-label="Card budget">
+    <div class="b-top"><span class="lbl">Budget · ${range}</span><span class="b-left num">${left<0?money(-left)+' over':money(left)+' left'}</span></div>
+    <div class="b-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(Math.min(pct,100))}"><span style="width:${Math.min(pct,100).toFixed(1)}%"></span></div>
+    <div class="b-sub"><span><b class="num">${money(spent)}</b> spent of <b class="num">${money(budget)}</b></span><span>${left>0?`${money(Math.floor(left/days))}/day · ${days} day${days>1?'s':''} left`:`${days} day${days>1?'s':''} left`}</span></div>
+  </section>`;
 }
 function renderBars(){
   let bar=$('#actbar'), fab=$('#fab');
